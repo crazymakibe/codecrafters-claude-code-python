@@ -40,7 +40,28 @@ def main():
                     "required": ["file_path"],
                 },
             },
-        }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "Write",
+                "description": "Write content to a file",
+                "parameters": {
+                    "type": "object",
+                    "required": ["file_path", "content"],
+                    "properties": {
+                        "file_path": {
+                            "type": "string",
+                            "description": "The path of the file to write to",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "The content to write to the file",
+                        },
+                    },
+                },
+            },
+        },
     ]
 
     # 2. Enter the continuous Agent Loop
@@ -90,6 +111,27 @@ def main():
                     f"DEBUG -> Executed Read tool for {this_file_name}",
                     file=sys.stderr,
                 )
+            elif this_tool_request.function.name == "Write":
+                this_file_name = unwrapped_data.get("file_path")
+                content_to_write = unwrapped_data.get("content")
+
+                # "w" mode automatically creates the file or completely overwrites it
+                with open(this_file_name, "w") as actual_file:
+                    actual_file.write(content_to_write)
+
+                # Send a confirmation message back to Claude's memory loop
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": this_tool_request.id,
+                        "content": f"Successfully wrote to {this_file_name}",
+                    }
+                )
+                print(
+                    f"DEBUG -> Executed Write tool for {this_file_name}",
+                    file=sys.stderr,
+                )
+            
 
 
 if __name__ == "__main__":
