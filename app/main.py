@@ -1,7 +1,7 @@
 import argparse
 import json
 import os
-import subprocess  # <-- NEW: Import the subprocess tool at the top!
+import subprocess  
 import sys
 
 from openai import OpenAI
@@ -22,7 +22,7 @@ def main():
 
     messages = [{"role": "user", "content": args.p}]
 
-    # 1. UPDATED BLUEPRINT: Read, Write, and now BASH!
+    # Blueprint of all the tools
     tools_blueprint = [
         {
             "type": "function",
@@ -100,7 +100,7 @@ def main():
         for this_tool_request in message.tool_calls:
             unwrapped_data = json.loads(this_tool_request.function.arguments)
 
-            # === TOOL 1: READ ===
+            # "Read"
             if this_tool_request.function.name == "Read":
                 this_file_name = unwrapped_data.get("file_path")
                 with open(this_file_name, "r") as actual_file:
@@ -114,7 +114,7 @@ def main():
                     }
                 )
 
-            # === TOOL 2: WRITE ===
+            # "Write"
             elif this_tool_request.function.name == "Write":
                 this_file_name = unwrapped_data.get("file_path")
                 content_to_write = unwrapped_data.get("content")
@@ -129,24 +129,22 @@ def main():
                     }
                 )
 
-            # === TOOL 3: BASH (NEW STUFF) ===
+            # "Bash"
             elif this_tool_request.function.name == "Bash":
                 command_to_run = unwrapped_data.get("command")
 
-                # Run the command directly inside your WSL Linux environment
+                
                 execution = subprocess.run(
                     command_to_run, shell=True, capture_output=True, text=True
                 )
 
-                # Combine standard output and error output so Claude knows exactly what happened
+               
                 command_result = execution.stdout + execution.stderr
 
-                # If the command ran successfully but left no output text (like a successful delete 'rm'),
-                # we give it a placeholder string so Claude knows it went through fine.
+               
                 if not command_result:
                     command_result = "Command executed successfully with no output."
 
-                # Send the terminal's answer back to Claude's loop memory
                 messages.append(
                     {
                         "role": "tool",
