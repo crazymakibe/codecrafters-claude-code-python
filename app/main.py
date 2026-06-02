@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import subprocess  # <-- NEW: Import the subprocess tool at the top!
 import sys
 
 from openai import OpenAI
@@ -21,7 +22,7 @@ def main():
 
     messages = [{"role": "user", "content": args.p}]
 
-    # 1. UPDATED BLUEPRINT: Now includes BOTH Read and Write tools
+    # 1. UPDATED BLUEPRINT: Read, Write, and now BASH!
     tools_blueprint = [
         {
             "type": "function",
@@ -61,6 +62,23 @@ def main():
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "Bash",
+                "description": "Execute a shell command",
+                "parameters": {
+                    "type": "object",
+                    "required": ["command"],
+                    "properties": {
+                        "command": {
+                            "type": "string",
+                            "description": "The command to execute",
+                        }
+                    },
+                },
+            },
+        },
     ]
 
     while True:
@@ -80,13 +98,11 @@ def main():
             break
 
         for this_tool_request in message.tool_calls:
-            # Unwrap the arguments (this is the same for both tools)
             unwrapped_data = json.loads(this_tool_request.function.arguments)
 
             # === TOOL 1: READ ===
             if this_tool_request.function.name == "Read":
                 this_file_name = unwrapped_data.get("file_path")
-
                 with open(this_file_name, "r") as actual_file:
                     file_contents = actual_file.read()
 
@@ -97,21 +113,14 @@ def main():
                         "content": file_contents,
                     }
                 )
-                print(
-                    f"DEBUG -> Executed Read tool for {this_file_name}",
-                    file=sys.stderr,
-                )
 
-            # === TOOL 2: WRITE (NEW STUFF) ===
+            # === TOOL 2: WRITE ===
             elif this_tool_request.function.name == "Write":
                 this_file_name = unwrapped_data.get("file_path")
                 content_to_write = unwrapped_data.get("content")
-
-                # "w" mode automatically creates the file or completely overwrites it
                 with open(this_file_name, "w") as actual_file:
                     actual_file.write(content_to_write)
 
-                # Send a confirmation message back to Claude's memory loop
                 messages.append(
                     {
                         "role": "tool",
@@ -119,8 +128,34 @@ def main():
                         "content": f"Successfully wrote to {this_file_name}",
                     }
                 )
+
+            # === TOOL 3: BASH (NEW STUFF) ===
+            elif this_tool_request.function.name == "Bash":
+                command_to_run = unwrapped_data.get("command")
+
+                # Run the command directly inside your WSL Linux environment
+                execution = subprocess.run(
+                    command_to_run, shell=True, capture_output=True, text=True
+                )
+
+                # Combine standard output and error output so Claude knows exactly what happened
+                command_result = execution.stdout + execution.stderr
+
+                # If the command ran successfully but left no output text (like a successful delete 'rm'),
+                # we give it a placeholder string so Claude knows it went through fine.
+                if not command_result:
+                    command_result = "Command executed successfully with no output."
+
+                # Send the terminal's answer back to Claude's loop memory
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": this_tool_request.id,
+                        "content": command_result,
+                    }
+                )
                 print(
-                    f"DEBUG -> Executed Write tool for {this_file_name}",
+                    f"DEBUG -> Executed Bash command: {command_to_run}",
                     file=sys.stderr,
                 )
 
