@@ -19,10 +19,12 @@ def main():
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
-    chat = client.chat.completions.create(
-        model="anthropic/claude-haiku-4.5",
-        messages=[{"role": "user", "content": args.p}],
-        tools=[{
+    # 1. Initialize the memory list (this keeps track of the conversation history)
+    messages = [{"role": "user", "content": args.p}]
+
+    # Define the exact tool description Claude is allowed to use
+    tools_blueprint = [
+        {
             "type": "function",
             "function": {
                 "name": "Read",
@@ -32,52 +34,62 @@ def main():
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": "The path to the file to read"
+                            "description": "The path to the file to read",
                         }
                     },
-                    "required": ["file_path"]
-                }
-            }
-        }]
-    )
+                    "required": ["file_path"],
+                },
+            },
+        }
+    ]
 
-    if not chat.choices or len(chat.choices) == 0:
-        raise RuntimeError("no choices in response")
+    # 2. Enter the continuous Agent Loop
+    while True:
+        # Send the continuous memory timeline to Claude
+        chat = client.chat.completions.create(
+            model="anthropic/claude-haiku-4.5", messages=messages, tools=tools_blueprint
+        )
 
-    # You can use print statements as follows for debugging, they'll be visible when running tests.
-    print("Logs from your program will appear here!", file=sys.stderr)
+        if not chat.choices or len(chat.choices) == 0:
+            raise RuntimeError("no choices in response")
 
-    message = chat.choices[0].message
+        message = chat.choices[0].message
 
-    if message.tool_calls:
-        # message has content and tool_calls. Here, we are handling the 2nd attribute.
+        # Crucial Step: Append Claude's response (whether it's text or a tool request) to our memory timeline
+        messages.append(message)
 
-        # tool_calls has multiple entries but we pick only the first one here.
-        this_tool_request = message.tool_calls[0]
+        # 3. Check: Did Claude ask for tools, or did it finish and just give normal text?
+        if not message.tool_calls:
+            # Claude gave a final answer! Print it out and break the loop to exit safely.
+            if message.content:
+                print(message.content)
+            break
 
-        # Is our tool named "Read"?
-        if this_tool_request.function.name == "Read":
+        # 4. If we reached here, Claude requested one or more tool calls. Let's execute them.
+        for this_tool_request in message.tool_calls:
+            if this_tool_request.function.name == "Read":
+                # Unwrap the filename arguments
+                unwrapped_data = json.loads(this_tool_request.function.arguments)
+                this_file_name = unwrapped_data.get("file_path")
 
-            # Claude sent the file name wrapped up tightly in text.
-            # json.loads() unwraps it so Python can read the file path.
-            unwrapped_data = json.loads(this_tool_request.function.arguments)
-            this_file_name = unwrapped_data.get("file_path")
+                # Read the actual file inside WSL
+                with open(this_file_name, "r") as actual_file:
+                    file_contents = actual_file.read()
 
-            # Now, Python opens the actual file on user's device
-            with open(this_file_name, "r") as actual_file:
-                file_contents = actual_file.read()  # Read everything inside it
+                # CRUCIAL: Do NOT print file_contents to the screen anymore!
+                # Instead, append it directly to the message history so Claude can see it on the next turn.
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": this_tool_request.id,
+                        "content": file_contents,
+                    }
+                )
 
-            # Print the contents of the file out onto the screen for CodeCrafters to see
-            print(file_contents, end="")
-
-    else:
-        # Claude didn't ask for a tool, it just talked normally.
-        # So we just print out its normal text message response.
-        if message.content:
-            print(message.content)
-
-    # TODO: Uncomment the following line to pass the first stage
-    #print(chat.choices[0].message.content)
+                print(
+                    f"DEBUG -> Executed Read tool for {this_file_name}",
+                    file=sys.stderr,
+                )
 
 
 if __name__ == "__main__":
