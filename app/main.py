@@ -19,10 +19,9 @@ def main():
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
-    # 1. Initialize the memory list (this keeps track of the conversation history)
     messages = [{"role": "user", "content": args.p}]
 
-    # Define the exact tool description Claude is allowed to use
+    # 1. UPDATED BLUEPRINT: Now includes BOTH Read and Write tools
     tools_blueprint = [
         {
             "type": "function",
@@ -64,9 +63,7 @@ def main():
         },
     ]
 
-    # 2. Enter the continuous Agent Loop
     while True:
-        # Send the continuous memory timeline to Claude
         chat = client.chat.completions.create(
             model="anthropic/claude-haiku-4.5", messages=messages, tools=tools_blueprint
         )
@@ -75,30 +72,24 @@ def main():
             raise RuntimeError("no choices in response")
 
         message = chat.choices[0].message
-
-        # Crucial Step: Append Claude's response (whether it's text or a tool request) to our memory timeline
         messages.append(message)
 
-        # 3. Check: Did Claude ask for tools, or did it finish and just give normal text?
         if not message.tool_calls:
-            # Claude gave a final answer! Print it out and break the loop to exit safely.
             if message.content:
                 print(message.content)
             break
 
-        # 4. If we reached here, Claude requested one or more tool calls. Let's execute them.
         for this_tool_request in message.tool_calls:
+            # Unwrap the arguments (this is the same for both tools)
+            unwrapped_data = json.loads(this_tool_request.function.arguments)
+
+            # === TOOL 1: READ ===
             if this_tool_request.function.name == "Read":
-                # Unwrap the filename arguments
-                unwrapped_data = json.loads(this_tool_request.function.arguments)
                 this_file_name = unwrapped_data.get("file_path")
 
-                # Read the actual file inside WSL
                 with open(this_file_name, "r") as actual_file:
                     file_contents = actual_file.read()
 
-                # CRUCIAL: Do NOT print file_contents to the screen anymore!
-                # Instead, append it directly to the message history so Claude can see it on the next turn.
                 messages.append(
                     {
                         "role": "tool",
@@ -106,11 +97,12 @@ def main():
                         "content": file_contents,
                     }
                 )
-
                 print(
                     f"DEBUG -> Executed Read tool for {this_file_name}",
                     file=sys.stderr,
                 )
+
+            # === TOOL 2: WRITE (NEW STUFF) ===
             elif this_tool_request.function.name == "Write":
                 this_file_name = unwrapped_data.get("file_path")
                 content_to_write = unwrapped_data.get("content")
@@ -131,7 +123,6 @@ def main():
                     f"DEBUG -> Executed Write tool for {this_file_name}",
                     file=sys.stderr,
                 )
-            
 
 
 if __name__ == "__main__":
