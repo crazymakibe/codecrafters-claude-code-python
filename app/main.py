@@ -23,7 +23,7 @@ def main():
     messages = [{"role": "user", "content": args.p}]
 
     # Blueprint of all the tools
-    tools_blueprint = [
+    tools = [
         {
             "type": "function",
             "function": {
@@ -83,7 +83,7 @@ def main():
 
     while True:
         chat = client.chat.completions.create(
-            model="anthropic/claude-haiku-4.5", messages=messages, tools=tools_blueprint
+            model="anthropic/claude-haiku-4.5", messages=messages, tools=tools
         )
 
         if not chat.choices or len(chat.choices) == 0:
@@ -97,63 +97,63 @@ def main():
                 print(message.content)
             break
 
-        for this_tool_request in message.tool_calls:
-            unwrapped_data = json.loads(this_tool_request.function.arguments)
+        for response in message.tool_calls:
+            unwrapped_data = json.loads(response.function.arguments)
 
             # "Read"
-            if this_tool_request.function.name == "Read":
-                this_file_name = unwrapped_data.get("file_path")
-                with open(this_file_name, "r") as actual_file:
-                    file_contents = actual_file.read()
+            if response.function.name == "Read":
+                file_ = unwrapped_data.get("file_path")
+                with open(file_, "r") as cur:
+                    cur_content = cur.read()
 
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": this_tool_request.id,
-                        "content": file_contents,
+                        "tool_call_id": response.id,
+                        "content": cur_content,
                     }
                 )
 
             # "Write"
-            elif this_tool_request.function.name == "Write":
-                this_file_name = unwrapped_data.get("file_path")
-                content_to_write = unwrapped_data.get("content")
-                with open(this_file_name, "w") as actual_file:
-                    actual_file.write(content_to_write)
+            elif response.function.name == "Write":
+                file_ = unwrapped_data.get("file_path")
+                cur_content = unwrapped_data.get("content")
+                with open(file_, "w") as cur:
+                    cur.write(cur_content)
 
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": this_tool_request.id,
-                        "content": f"Successfully wrote to {this_file_name}",
+                        "tool_call_id": response.id,
+                        "content": f"Successfully wrote to {file_}",
                     }
                 )
 
             # "Bash"
-            elif this_tool_request.function.name == "Bash":
-                command_to_run = unwrapped_data.get("command")
+            elif response.function.name == "Bash":
+                command = unwrapped_data.get("command")
 
                 
                 execution = subprocess.run(
-                    command_to_run, shell=True, capture_output=True, text=True
+                    command, shell=True, capture_output=True, text=True
                 )
 
                
-                command_result = execution.stdout + execution.stderr
+                res = execution.stdout + execution.stderr
 
                
-                if not command_result:
-                    command_result = "Command executed successfully with no output."
+                if not res:
+                    res = "Command executed successfully with no output."
 
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": this_tool_request.id,
-                        "content": command_result,
+                        "tool_call_id": response.id,
+                        "content": res,
                     }
                 )
                 print(
-                    f"DEBUG -> Executed Bash command: {command_to_run}",
+                    f"DEBUG -> Executed Bash command: {command}",
                     file=sys.stderr,
                 )
 
